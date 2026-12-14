@@ -292,6 +292,44 @@ class PaymentFlowTest extends TestCase
         $this->assertSame('255712345678', $voucher->fresh()->assigned_to_phone);
     }
 
+    public function test_paid_response_recovers_a_voucher_after_the_payment_window_expired(): void
+    {
+        $gateway = $this->mockGateway();
+        $gateway->shouldReceive('orderStatus')
+            ->once()
+            ->with('sp-order-late-recovery')
+            ->andReturn([
+                'success' => true,
+                'data' => [
+                    'order_id' => 'sp-order-late-recovery',
+                    'amount' => '500',
+                    'currency' => 'tzs',
+                    'payment_status' => 'paid',
+                ],
+            ]);
+
+        $voucher = $this->createAvailableVoucher();
+        $payment = PaymentOrder::query()->create([
+            'public_id' => 'late-expired-payment',
+            'provider_order_id' => 'sp-order-late-recovery',
+            'voucher_id' => $voucher->id,
+            'package_name' => '5 hours',
+            'phone' => '255712345678',
+            'amount' => 500,
+            'currency' => 'TZS',
+            'status' => 'expired',
+        ]);
+
+        $this->getJson(route('payments.status', $payment))
+            ->assertOk()
+            ->assertJsonPath('status', 'paid')
+            ->assertJsonPath('voucher_code', $voucher->code);
+
+        $this->assertSame('paid', $payment->fresh()->status);
+        $this->assertSame('assigned', $voucher->fresh()->status);
+        $this->assertSame('255712345678', $voucher->fresh()->assigned_to_phone);
+    }
+
     public function test_provider_server_error_is_reported_with_reference_and_does_not_free_reserved_voucher(): void
     {
         $gateway = $this->mockGateway();
